@@ -1,1 +1,465 @@
 @import "tailwindcss";
+@import "@fontsource-variable/newsreader";
+@import "@fontsource-variable/newsreader/wght-italic.css";
+@import "@fontsource/charis-sil/400-italic.css";
+
+/* Values from the Figma file */
+:root {
+  --room: #191a19;
+  --amber: #c98f4a;
+  --blue: #6e9db5;
+  --paper-light: #f3f1ea;
+  --paper-shade: #dad7ce;
+  --print-light: #f6f3eb;
+  --print-shade: #ddd8cc;
+  --grid-line: rgb(79 100 112 / 0.16);
+
+  /* One Figma pixel. Shrinks on smaller windows so the layout keeps its shape. */
+  --u: min(1px, 100vh / 900, 100vw / 1360);
+}
+
+body {
+  background: var(--room);
+}
+
+/* The room and its light */
+.room {
+  position: relative;
+  min-height: 100vh;
+  overflow: hidden;
+  color: white;
+  font-family: "Newsreader Variable", Georgia, serif;
+}
+
+.glow {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 1.6s ease-in-out;
+}
+
+.glow-amber {
+  background: radial-gradient(
+    ellipse calc(760 * var(--u)) calc(600 * var(--u)) at 50% 48%,
+    rgb(from var(--amber) r g b / 0.3),
+    rgb(from var(--amber) r g b / 0.17) 48%,
+    transparent
+  );
+}
+
+.glow-blue {
+  background: radial-gradient(
+    ellipse calc(800 * var(--u)) calc(620 * var(--u)) at 50% 48%,
+    rgb(from var(--blue) r g b / 0.36),
+    rgb(from var(--blue) r g b / 0.19) 48%,
+    transparent
+  );
+}
+
+[data-light="dim"] .glow-amber {
+  opacity: 0.45;
+}
+[data-light="warm"] .glow-amber,
+[data-light="cool"] .glow-blue {
+  opacity: 1;
+}
+
+/* Everything on the desk fades back while a film page is open */
+.desk {
+  transition: opacity 0.4s;
+}
+.desk[inert] {
+  opacity: 0.15;
+}
+
+/* Logo */
+.brand {
+  position: absolute;
+  top: calc(39 * var(--u));
+  left: calc(42 * var(--u));
+  font-family: "Charis SIL", Georgia, serif;
+  font-style: italic;
+}
+.brand h1 {
+  font-size: calc(48 * var(--u));
+  line-height: 1.35;
+}
+.brand p {
+  font-size: calc(20 * var(--u));
+  line-height: 1.3;
+  opacity: 0.6;
+}
+
+/* Journal page */
+.stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: calc(674 * var(--u));
+  margin: 0 auto;
+  padding-top: calc(50vh - 285 * var(--u));
+}
+
+.paper {
+  position: relative;
+  width: 100%;
+  height: calc(519 * var(--u));
+  box-shadow: 0 calc(20 * var(--u)) calc(60 * var(--u)) rgb(0 0 0 / 0.35);
+}
+
+.journal {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: calc(80 * var(--u));
+  resize: none;
+  outline: none;
+  color: black;
+  font-size: calc(24 * var(--u));
+  line-height: calc(36 * var(--u));
+  scrollbar-width: thin;
+  scrollbar-color: rgb(0 0 0 / 0.18) transparent;
+  background:
+    linear-gradient(var(--grid-line) 1px, transparent 1px) 0 calc(3 * var(--u)) / calc(36 * var(--u)) calc(36 * var(--u)) local,
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) calc(8 * var(--u)) 0 / calc(36 * var(--u)) calc(36 * var(--u)) local,
+    radial-gradient(ellipse 85% 95% at 50% 40%, var(--paper-light), var(--paper-shade));
+}
+.journal::placeholder {
+  color: rgb(0 0 0 / 0.55);
+  font-style: italic;
+  opacity: 1;
+}
+
+/* Long entries fade out at the bottom edge */
+.paper::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(72 * var(--u));
+  background: linear-gradient(transparent, var(--paper-shade));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+.paper[data-more="true"]::after {
+  opacity: 1;
+}
+
+/* Text links */
+.link {
+  padding: calc(10 * var(--u)) calc(12 * var(--u));
+  font-size: max(16px, calc(24 * var(--u)));
+  font-style: italic;
+  cursor: pointer;
+  text-decoration: underline transparent 1px;
+  text-underline-offset: 0.25em;
+  transition: opacity 0.4s, text-decoration-color 0.2s;
+}
+.link:hover:not(:disabled) {
+  text-decoration-color: currentColor;
+}
+.link[data-quiet="true"],
+.link:disabled {
+  opacity: 0.6;
+}
+.link:disabled {
+  cursor: default;
+}
+:is(.link, .poster):focus-visible {
+  outline: 2px solid white;
+  outline-offset: 4px;
+}
+
+.actions {
+  margin-top: calc(28 * var(--u));
+  text-align: center;
+}
+.message {
+  min-height: 1.5em;
+  font-size: max(15px, calc(18 * var(--u)));
+  font-style: italic;
+  opacity: 0.8;
+}
+
+/* Photo prints */
+.print {
+  display: block;
+  padding: 3.1%;
+  border-radius: 1px;
+  background: linear-gradient(135deg, var(--print-light), var(--print-shade));
+  box-shadow:
+    0 1px 4px rgb(0 0 0 / 0.38),
+    0 14px 34px rgb(0 0 0 / 0.36);
+}
+.print-photo {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  background: #24302f;
+}
+.print-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.print-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgb(255 255 255 / 0.13), transparent 42%, transparent 62%, rgb(0 0 0 / 0.14));
+  box-shadow: inset 0 0 3px rgb(0 0 0 / 0.3);
+}
+.print-title {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 10%;
+  font-size: calc(22 * var(--u));
+  text-align: center;
+}
+
+/* Posters on the reply */
+.posters {
+  position: absolute;
+  top: calc(50vh - 285 * var(--u));
+  left: 0;
+}
+.poster {
+  position: absolute;
+  cursor: pointer;
+  rotate: var(--tilt);
+  animation: drop 0.9s cubic-bezier(0.22, 1, 0.36, 1) var(--delay) backwards;
+}
+.poster-inner {
+  display: block;
+  transition: translate 0.3s ease-out;
+}
+.poster:hover .poster-inner {
+  translate: 0 calc(-6 * var(--u));
+}
+.poster-inner[data-open="true"] {
+  visibility: hidden;
+}
+.poster-inner[data-active="true"] {
+  view-transition-name: poster;
+}
+.poster-1 {
+  --tilt: -4deg;
+  --delay: 0.5s;
+  top: calc(-69 * var(--u));
+  left: calc(623 * var(--u));
+  width: calc(298 * var(--u));
+}
+.poster-2 {
+  --tilt: 11deg;
+  --delay: 0s;
+  top: calc(-65 * var(--u));
+  left: calc(-153 * var(--u));
+  width: calc(194 * var(--u));
+}
+.poster-3 {
+  --tilt: -8deg;
+  --delay: 0.22s;
+  top: calc(348 * var(--u));
+  left: calc(-145 * var(--u));
+  width: calc(194 * var(--u));
+}
+.first-pick {
+  position: absolute;
+  top: calc(402 * var(--u));
+  left: calc(705 * var(--u));
+  width: calc(275 * var(--u));
+  font-size: calc(28 * var(--u));
+  font-style: italic;
+  font-weight: 500;
+  line-height: 1.2;
+  animation: appear 0.8s ease-out 1.3s backwards;
+}
+
+@keyframes drop {
+  from {
+    transform: translateY(-110vh) rotate(9deg);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Film page */
+.film {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  overflow-y: auto;
+  background:
+    radial-gradient(
+      ellipse calc(560 * var(--u)) calc(560 * var(--u)) at calc(50% - 250 * var(--u)) 50%,
+      rgb(from var(--tint) r g b / 0.42),
+      rgb(from var(--tint) r g b / 0.2) 52%,
+      transparent
+    ),
+    rgb(13 18 20 / 0.86);
+  backdrop-filter: blur(40px);
+}
+.film-back {
+  position: absolute;
+  top: calc(39 * var(--u));
+  right: calc(52 * var(--u));
+  font-size: max(16px, calc(20 * var(--u)));
+}
+.film-body {
+  display: flex;
+  align-items: center;
+  gap: calc(90 * var(--u));
+  margin: auto;
+  padding: calc(90 * var(--u)) 0;
+}
+.film-poster {
+  width: calc(424 * var(--u));
+  rotate: 1deg;
+  view-transition-name: poster;
+}
+.film-details {
+  width: calc(500 * var(--u));
+}
+.film-details h2 {
+  font-size: calc(76 * var(--u));
+  font-weight: 500;
+  line-height: 1;
+  text-wrap: balance;
+}
+.film-details h2[data-long="true"] {
+  font-size: calc(54 * var(--u));
+  line-height: 1.08;
+}
+.film-quote {
+  margin-top: calc(48 * var(--u));
+}
+.film-quote figcaption {
+  font-size: max(14px, calc(18 * var(--u)));
+  font-style: italic;
+  opacity: 0.65;
+}
+.film-quote blockquote {
+  margin-top: calc(6 * var(--u));
+  color: var(--accent);
+  font-size: calc(34 * var(--u));
+  font-weight: 500;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.film-synopsis {
+  margin-top: calc(36 * var(--u));
+  font-size: max(16px, calc(20 * var(--u)));
+  line-height: 1.55;
+  opacity: 0.72;
+}
+
+::view-transition-group(poster) {
+  animation-duration: 0.5s;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Phones and narrow windows: everything stacks */
+@media (max-width: 860px) {
+  :root {
+    --u: 1px;
+  }
+  .brand {
+    position: static;
+    padding: 24px 24px 0;
+  }
+  .brand h1 {
+    font-size: 36px;
+  }
+  .brand p {
+    font-size: 17px;
+  }
+  .stage {
+    width: auto;
+    padding: 28px 20px 40px;
+  }
+  .paper {
+    height: min(420px, 55vh);
+  }
+  .journal {
+    padding: 36px 28px;
+    font-size: 21px;
+  }
+  .posters {
+    position: static;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 28px;
+    width: 100%;
+    margin-top: 28px;
+    padding: 0 8px;
+  }
+  .poster,
+  .first-pick {
+    position: static;
+    width: 100%;
+  }
+  .poster-1 {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: 72%;
+  }
+  .first-pick {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    font-size: 24px;
+    text-align: center;
+  }
+  .film-back {
+    top: 14px;
+    right: 12px;
+  }
+  .film-body {
+    flex-direction: column;
+    gap: 36px;
+    padding: 72px 28px 48px;
+  }
+  .film-poster {
+    width: 62%;
+  }
+  .film-details {
+    width: 100%;
+    max-width: 500px;
+  }
+  .film-details h2 {
+    font-size: 48px;
+  }
+  .film-details h2[data-long="true"] {
+    font-size: 36px;
+  }
+  .film-quote {
+    margin-top: 32px;
+  }
+  .film-quote blockquote {
+    font-size: 27px;
+  }
+  .film-synopsis {
+    margin-top: 28px;
+    font-size: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .poster,
+  .first-pick {
+    animation: none;
+  }
+  .glow,
+  .desk,
+  .poster-inner,
+  .link {
+    transition: none;
+  }
+}

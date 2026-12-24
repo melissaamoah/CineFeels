@@ -1,10 +1,11 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from emotion_classifier import analyze_journal
+from emotion_classifier import analyze_journal, sbert_model
 from faiss_index import search_similar_movies
 from explainer import generate_explanation
 from ranker import hybrid_rank
+from quote_picker import add_quotes
 
 app = FastAPI()
 
@@ -56,6 +57,9 @@ def recommend(input: JournalInput):
 
     # Step 4: Re-rank movies using hybrid scoring
     recommendations = hybrid_rank(recommendations)
+
+    # Step 5: Quote the sentence from the entry that each movie matched
+    recommendations = add_quotes(input.text, recommendations, sbert_model.encode)
 
     return {
         "emotion": emotion,

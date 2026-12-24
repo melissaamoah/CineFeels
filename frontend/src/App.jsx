@@ -1,147 +1,180 @@
-import { useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
+import FilmPage from "./FilmPage"
+import Print from "./Print"
+import { posterColors } from "./posterColors"
+
+const API = "http://127.0.0.1:8000"
+const MIN_LENGTH = 10
+const MIN_WAIT = 1800 // long enough for the light to finish changing
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function findFilms(text) {
+  const response = await fetch(`${API}/recommend`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  })
+  if (!response.ok) throw new Error(`Request failed: ${response.status}`)
+  const { recommendations } = await response.json()
+
+  // Load the posters and read their colors before anything drops onto the page
+  return Promise.all(
+    recommendations.map(async (movie) => {
+      const poster = movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : null
+      const colors = await posterColors(poster)
+      return { ...movie, poster, colors }
+    })
+  )
+}
+
 export default function App() {
   const [journal, setJournal] = useState("")
-  const [loading, setLoading] = useState(false)
-  const [result, setResult] = useState(null)
-  const [error, setError] = useState(null)
-  const [ratings, setRatings] = useState({})
-  const [hovered, setHovered] = useState({})
+  const [phase, setPhase] = useState("write") // write, waiting, reply
+  const [films, setFilms] = useState([])
+  const [open, setOpen] = useState(null) // which film page is open
+  const [active, setActive] = useState(null) // the poster that lifts and lands
+  const [message, setMessage] = useState("")
+  const [moreBelow, setMoreBelow] = useState(false)
+  const page = useRef(null)
+  const posters = useRef([])
 
-  const handleSubmit = async () => {
-    if (!journal.trim() || journal.trim().length < 10) {
-      setError("Please write at least a sentence about how you're feeling.")
-    return
+  const checkScroll = useCallback(() => {
+    const el = page.current
+    if (el) setMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 90)
+  }, [])
+
+  useEffect(() => {
+    checkScroll()
+    window.addEventListener("resize", checkScroll)
+    return () => window.removeEventListener("resize", checkScroll)
+  }, [journal, checkScroll])
+
+  const send = async () => {
+    if (phase !== "write") return
+    if (journal.trim().length < MIN_LENGTH) {
+      setMessage("write a little more, and we’ll find you something.")
+      page.current.focus()
+      return
     }
-    
-    setLoading(true)
-    setError(null)
-    setResult(null)
-
+    setMessage("")
+    setPhase("waiting")
     try {
-      const response = await fetch("http://127.0.0.1:8000/recommend", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: journal })
-      })
-
-      if (!response.ok) throw new Error("Something went wrong")
-      
-      const data = await response.json()
-      setResult(data)
-    } catch (err) {
-      setError("Failed to get recommendations. Make sure the backend is running.")
-    } finally {
-      setLoading(false)
+      const [found] = await Promise.all([findFilms(journal), wait(MIN_WAIT)])
+      if (found.length === 0) {
+        setMessage("we couldn’t find the right film for this one. try adding a little more.")
+        setPhase("write")
+        return
+      }
+      setFilms(found)
+      setPhase("reply")
+    } catch (error) {
+      console.error(error)
+      setMessage("something went wrong on our side. your words are still here, try sending again.")
+      setPhase("write")
     }
   }
 
-  const handleRating = (movieTitle, rating) => {
-    setRatings(prev => ({
-      ...prev,
-      [movieTitle]: prev[movieTitle] === rating ? 0 : rating
-    }))
+  const writeAnother = () => {
+    setJournal("")
+    setFilms([])
+    setActive(null)
+    setPhase("write")
+    page.current.focus()
   }
+
+  // The poster grows into the film page, or simply appears in older browsers
+  const showFilm = useCallback((index) => {
+    const update = () => flushSync(() => setOpen(index))
+    if (index !== null) flushSync(() => setActive(index))
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    if (document.startViewTransition && !still) document.startViewTransition(update)
+    else update()
+  }, [])
+
+  const closeFilm = useCallback(() => {
+    const index = open
+    showFilm(null)
+    setTimeout(() => posters.current[index]?.focus(), 60)
+  }, [open, showFilm])
+
+  const light = phase === "write" ? (journal ? "warm" : "dim") : "cool"
+  const empty = journal.trim() === ""
 
   return (
-    <div className="min-h-screen bg-gray-950 text-white p-8">
-      <div className="max-w-3xl mx-auto">
-        
-        {/* Header */}
-        <div className="mb-10 text-center">
-          <h1 className="text-4xl font-bold mb-2">🎬CineFeels</h1>
-          <p className="text-gray-400">Write how you feel. We'll find the perfect film.</p>
-        </div>
+    <div className="room" data-light={light}>
+      <div className="glow glow-amber" aria-hidden="true" />
+      <div className="glow glow-blue" aria-hidden="true" />
 
-        {/* Journal Input */}
-        <div className="mb-6">
-          <textarea
-            className="w-full h-40 bg-gray-900 border border-gray-700 rounded-xl p-4 text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 resize-none"
-            placeholder="Write about how you're feeling today..."
-            value={journal}
-            onChange={(e) => {
-              setJournal(e.target.value)
-              setError(null)
-            }}
-          />
-          <p className="text-gray-500 text-xs mt-1 text-right">
-            {journal.length} characters {journal.length < 10 && journal.length > 0 ? "— write a bit more!" : ""}
-          </p>
-          <button
-            onClick={handleSubmit}
-            disabled={loading}
-            className="mt-3 w-full bg-blue-600 hover:bg-blue-700 disabled:bg-gray-700 text-white font-semibold py-3 rounded-xl transition"
-          >
-            {loading ? "Finding your films..." : "Find My Films"}
-          </button>
-        </div>
+      <div className="desk" inert={open !== null}>
+        <header className="brand">
+          <h1>Cinefeels</h1>
+          <p>films that you need.</p>
+        </header>
 
-        {/* Error */}
-        {error && (
-          <div className="bg-red-900 border border-red-700 text-red-200 p-4 rounded-xl mb-6">
-            {error}
+        <main className="stage">
+          <div className="paper" data-more={moreBelow}>
+            <textarea
+              ref={page}
+              className="journal"
+              aria-label="Your journal entry"
+              placeholder="start writing how you feel, we’ll find a film..."
+              value={journal}
+              readOnly={phase !== "write"}
+              onScroll={checkScroll}
+              onChange={(e) => {
+                setJournal(e.target.value)
+                setMessage("")
+              }}
+            />
           </div>
-        )}
 
-        {/* Results */}
-        {result && (
-          <div>
-            {/* Emotion detected */}
-            <div className="mb-6 bg-gray-900 border border-gray-700 rounded-xl p-4">
-              <p className="text-gray-400 text-sm">Detected emotion</p>
-              <p className="text-2xl font-bold capitalize">{result.emotion} <span className="text-gray-400 text-sm font-normal">({Math.round(result.confidence * 100)}% confidence)</span></p>
-              <div className="flex flex-wrap gap-2 mt-2">
-                {result.themes.map(theme => (
-                  <span key={theme} className="bg-gray-800 text-gray-300 text-xs px-3 py-1 rounded-full">
-                    {theme}
+          {phase === "reply" && (
+            <div className="posters">
+              {films.map((movie, index) => (
+                <button
+                  key={movie.title + index}
+                  ref={(el) => {
+                    posters.current[index] = el
+                  }}
+                  className={`poster poster-${index + 1}`}
+                  aria-label={`Read about ${movie.title}`}
+                  onClick={() => showFilm(index)}
+                >
+                  <span className="poster-inner" data-open={open === index} data-active={active === index && open === null}>
+                    <Print movie={movie} />
                   </span>
-                ))}
-              </div>
-            </div>
-
-            {/* Movie recommendations */}
-            <div className="space-y-4">
-              {result.recommendations.map((movie, index) => (
-                <div key={index} className="bg-gray-900 border border-gray-700 rounded-xl p-5 flex gap-5">
-                  {/* Poster */}
-                  <img
-                    src={`https://image.tmdb.org/t/p/w200${movie.poster_path}`}
-                    alt={movie.title}
-                    className="w-24 h-36 object-cover rounded-lg flex-shrink-0"
-                  />
-                  {/* Info */}
-                  <div className="flex flex-col justify-between">
-                    <div>
-                      <h2 className="text-xl font-bold">{movie.title}</h2>
-                      <p className="text-gray-400 text-sm mt-1">⭐ {movie.vote_average.toFixed(1)}</p>
-                      <p className="text-gray-300 text-sm mt-2 line-clamp-2">{movie.overview}</p>
-                    </div>
-                    <p className="text-blue-400 text-sm mt-3 italic">{movie.explanation}</p>
-                    {/* Star Rating */}
-                    <div className="flex gap-1 mt-2">
-                    {[1, 2, 3, 4, 5].map(star => (
-                      <button
-                        key={star}
-                        onClick={() => handleRating(movie.title, star)}
-                        onMouseEnter={() => setHovered(prev => ({ ...prev, [movie.title]: star }))}
-                        onMouseLeave={() => setHovered(prev => ({ ...prev, [movie.title]: 0 }))}
-                        className={`text-xl transition ${
-                          (hovered[movie.title] || ratings[movie.title]) >= star
-                            ? "text-yellow-400"
-                            : "text-gray-600"
-                        } hover:scale-110`}
-                      >
-                        ★
-                      </button>
-                    ))}
-                  </div>
-                  </div>
-                </div>
+                </button>
               ))}
+              <p className="first-pick">start with this one.</p>
             </div>
-          </div>
-        )}
+          )}
 
+          <div className="actions">
+            {phase === "reply" ? (
+              <button className="link" onClick={writeAnother}>
+                write another <span aria-hidden="true">→</span>
+              </button>
+            ) : (
+              <button className="link" onClick={send} disabled={phase === "waiting"} data-quiet={empty}>
+                {phase === "waiting" ? (
+                  "finding your films..."
+                ) : (
+                  <>
+                    send <span aria-hidden="true">→</span>
+                  </>
+                )}
+              </button>
+            )}
+            <p className="message" role="status">
+              {message}
+            </p>
+          </div>
+        </main>
       </div>
+
+      {open !== null && <FilmPage movie={films[open]} onClose={closeFilm} />}
     </div>
   )
 }
