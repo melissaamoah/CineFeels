@@ -4,38 +4,75 @@ import numpy as np
 
 MIN_WORDS = 4
 
+# Places where a long sentence can be cut into two thoughts
+BREAKS = re.compile(r"[,;:]\s+|\s+(?=(?:and|but|because|so|then|even though)\s)", re.IGNORECASE)
 
-def split_sentences(text: str) -> list:
-    """Split a journal entry into sentences worth quoting."""
-    parts = re.split(r"(?<=[.!?…])\s+|\n+", text)
-    return [p.strip() for p in parts if len(p.split()) >= MIN_WORDS]
+
+def split_entry(text: str, needed: int) -> list:
+    """Split an entry into thoughts worth quoting, aiming for `needed` of them."""
+    text = text.strip()
+    parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+|\n+", text)]
+    pieces = [p for p in parts if len(p.split()) >= MIN_WORDS]
+    if not pieces:
+        return [" ".join(text.split())] if text else []
+
+    # Short entries and run-on sentences: cut the longest piece until there are enough
+    while len(pieces) < needed:
+        for piece in sorted(pieces, key=len, reverse=True):
+            halves = _cut(piece)
+            if halves:
+                at = pieces.index(piece)
+                pieces[at:at + 1] = halves
+                break
+        else:
+            break
+    return pieces
 
 
 def add_quotes(text: str, movies: list, encode) -> list:
-    """Give each movie the sentence from the entry it is closest to.
+    """Give each movie the part of the entry it is closest to.
 
-    A sentence is only used once, so a short entry can leave some movies
-    without a quote. `encode` turns a list of strings into vectors.
+    Movies get different quotes when the entry has enough in it. If it is
+    too short for that, they share. `encode` turns strings into vectors.
+    Each movie's `feelings` are used up here and not sent to the site.
     """
-    for movie in movies:
-        movie["quote"] = None
-
-    sentences = split_sentences(text)
-    if not sentences or not movies:
+    feelings = [movie.pop("feelings") for movie in movies]
+    pieces = split_entry(text, len(movies))
+    if not pieces or not movies:
+        for movie in movies:
+            movie["quote"] = None
         return movies
 
-    sentence_vectors = _normalize(encode(sentences))
-    movie_vectors = _normalize(encode([m["overview"] for m in movies]))
-    scores = movie_vectors @ sentence_vectors.T
+    piece_vectors = _normalize(encode(pieces))
+    # A piece fits a movie as well as it fits the closest of its feelings
+    scores = np.stack([(_normalize(encode(lines)) @ piece_vectors.T).max(axis=0) for lines in feelings])
 
-    # Take the strongest movie and sentence pair, then the next, and so on
-    for _ in range(min(len(movies), len(sentences))):
-        m, s = np.unravel_index(np.argmax(scores), scores.shape)
-        movies[m]["quote"] = sentences[s]
-        scores[m, :] = -np.inf
-        scores[:, s] = -np.inf
+    # Start with each movie's best match, then hand out different ones
+    for m, movie in enumerate(movies):
+        movie["quote"] = pieces[int(np.argmax(scores[m]))]
+
+    open_scores = scores.copy()
+    for _ in range(min(len(movies), len(pieces))):
+        m, p = np.unravel_index(np.argmax(open_scores), open_scores.shape)
+        movies[m]["quote"] = pieces[p]
+        open_scores[m, :] = -np.inf
+        open_scores[:, p] = -np.inf
 
     return movies
+
+
+def _cut(piece: str):
+    """Cut a piece at the break nearest its middle, or return None."""
+    options = []
+    for match in BREAKS.finditer(piece):
+        left, right = piece[:match.start()].strip(), piece[match.end():].strip()
+        if len(left.split()) >= MIN_WORDS and len(right.split()) >= MIN_WORDS:
+            options.append((abs(len(left) - len(right)), left, right))
+    if not options:
+        return None
+    _, left, right = min(options)
+    # "but my friend picked me up" reads better as "my friend picked me up"
+    return [left, re.sub(r"^(?:and|but|so|then)\s+", "", right, flags=re.IGNORECASE)]
 
 
 def _normalize(vectors):
