@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom"
+import Entry from "./Entry"
 import FilmPage from "./FilmPage"
 import Print from "./Print"
 import { posterColors } from "./posterColors"
 
 const API = "http://127.0.0.1:8000"
 const MIN_LENGTH = 10
-const MIN_WAIT = 1800 // long enough for the light to finish changing
+const MIN_WAIT = 1000 // long enough for the light to finish changing
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -34,15 +35,19 @@ export default function App() {
   const [phase, setPhase] = useState("write") // write, waiting, reply
   const [films, setFilms] = useState([])
   const [open, setOpen] = useState(null) // which film page is open
-  const [active, setActive] = useState(null) // the poster that lifts and lands
+  const [near, setNear] = useState(null) // the poster being pointed at
   const [message, setMessage] = useState("")
   const [moreBelow, setMoreBelow] = useState(false)
   const page = useRef(null)
   const posters = useRef([])
+  const reply = useRef(null)
+  const scrolled = useRef(0)
 
   const checkScroll = useCallback(() => {
     const el = page.current
-    if (el) setMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 90)
+    if (!el) return
+    scrolled.current = el.scrollTop
+    setMoreBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 90)
   }, [])
 
   useEffect(() => {
@@ -50,6 +55,16 @@ export default function App() {
     window.addEventListener("resize", checkScroll)
     return () => window.removeEventListener("resize", checkScroll)
   }, [journal, checkScroll])
+
+  // The finished entry takes the place of the text box, so keep its scroll position.
+  // On phones the films land below the page, so bring them into view.
+  useLayoutEffect(() => {
+    if (phase !== "reply") return
+    page.current.scrollTop = scrolled.current
+    if (!window.matchMedia("(max-width: 860px)").matches) return
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    reply.current.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" })
+  }, [phase])
 
   const send = async () => {
     if (phase !== "write") return
@@ -79,25 +94,17 @@ export default function App() {
   const writeAnother = () => {
     setJournal("")
     setFilms([])
-    setActive(null)
+    setNear(null)
     setPhase("write")
-    page.current.focus()
+    window.scrollTo(0, 0)
   }
 
-  // The poster grows into the film page, or simply appears in older browsers
-  const showFilm = useCallback((index) => {
-    const update = () => flushSync(() => setOpen(index))
-    if (index !== null) flushSync(() => setActive(index))
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    if (document.startViewTransition && !still) document.startViewTransition(update)
-    else update()
-  }, [])
-
   const closeFilm = useCallback(() => {
-    const index = open
-    showFilm(null)
-    setTimeout(() => posters.current[index]?.focus(), 60)
-  }, [open, showFilm])
+    flushSync(() => setOpen(null))
+    posters.current[open]?.focus()
+  }, [open])
+
+  const getThumb = useCallback(() => posters.current[open], [open])
 
   const light = phase === "write" ? (journal ? "warm" : "dim") : "cool"
   const empty = journal.trim() === ""
@@ -115,23 +122,30 @@ export default function App() {
 
         <main className="stage">
           <div className="paper" data-more={moreBelow}>
-            <textarea
-              ref={page}
-              className="journal"
-              aria-label="Your journal entry"
-              placeholder="start writing how you feel, we’ll find a film..."
-              value={journal}
-              readOnly={phase !== "write"}
-              onScroll={checkScroll}
-              onChange={(e) => {
-                setJournal(e.target.value)
-                setMessage("")
-              }}
-            />
+            {phase === "reply" ? (
+              <Entry ref={page} text={journal} films={films} lit={films[near]?.quote} onScroll={checkScroll} />
+            ) : (
+              <textarea
+                ref={page}
+                className="journal"
+                aria-label="Your journal entry"
+                placeholder="start writing how you feel, we’ll find a film..."
+                value={journal}
+                readOnly={phase !== "write"}
+                onScroll={checkScroll}
+                onChange={(e) => {
+                  setJournal(e.target.value)
+                  setMessage("")
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send()
+                }}
+              />
+            )}
           </div>
 
           {phase === "reply" && (
-            <div className="posters">
+            <div ref={reply} className="posters">
               {films.map((movie, index) => (
                 <button
                   key={movie.title + index}
@@ -140,9 +154,16 @@ export default function App() {
                   }}
                   className={`poster poster-${index + 1}`}
                   aria-label={`Read about ${movie.title}`}
-                  onClick={() => showFilm(index)}
+                  onPointerEnter={(e) => e.pointerType === "mouse" && setNear(index)}
+                  onPointerLeave={() => setNear(null)}
+                  onFocus={(e) => e.target.matches(":focus-visible") && setNear(index)}
+                  onBlur={() => setNear(null)}
+                  onClick={() => {
+                    setNear(null)
+                    setOpen(index)
+                  }}
                 >
-                  <span className="poster-inner" data-open={open === index} data-active={active === index && open === null}>
+                  <span className="poster-inner" data-open={open === index}>
                     <Print movie={movie} />
                   </span>
                 </button>
@@ -154,27 +175,28 @@ export default function App() {
           <div className="actions">
             {phase === "reply" ? (
               <button className="link" onClick={writeAnother}>
-                write another <span aria-hidden="true">→</span>
+                write another <span className="arrow" aria-hidden="true">→</span>
               </button>
             ) : (
-              <button className="link" onClick={send} disabled={phase === "waiting"} data-quiet={empty}>
+              <button className="link" onClick={send} disabled={phase === "waiting"} data-quiet={empty} data-waiting={phase === "waiting"}>
                 {phase === "waiting" ? (
                   "finding your films..."
                 ) : (
                   <>
-                    send <span aria-hidden="true">→</span>
+                    send <span className="arrow" aria-hidden="true">→</span>
                   </>
                 )}
               </button>
             )}
             <p className="message" role="status">
               {message}
+              {phase === "reply" && <span className="sr-only">your films are here.</span>}
             </p>
           </div>
         </main>
       </div>
 
-      {open !== null && <FilmPage movie={films[open]} onClose={closeFilm} />}
+      {open !== null && <FilmPage movie={films[open]} getThumb={getThumb} onClose={closeFilm} />}
     </div>
   )
 }

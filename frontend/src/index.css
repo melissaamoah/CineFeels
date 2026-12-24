@@ -14,12 +14,21 @@
   --print-shade: #ddd8cc;
   --grid-line: rgb(79 100 112 / 0.16);
 
+  /* Fine film grain. Also hides the faint rings in the light's gradients. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 .9 0 0 0 -.36'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E");
+
   /* One Figma pixel. Shrinks on smaller windows so the layout keeps its shape. */
   --u: min(1px, 100vh / 900, 100vw / 1360);
 }
 
+html {
+  color-scheme: dark;
+}
 body {
   background: var(--room);
+}
+::selection {
+  background: rgb(from var(--amber) r g b / 0.38);
 }
 
 /* The room and its light */
@@ -36,7 +45,22 @@ body {
   inset: 0;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 1.6s ease-in-out;
+  transition: opacity 0.9s ease-in-out;
+  will-change: opacity;
+}
+
+.room::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1; /* over the light, under the desk */
+  background: var(--grain);
+  opacity: 0.22;
+  pointer-events: none;
+}
+.desk {
+  position: relative;
+  z-index: 1;
 }
 
 .glow-amber {
@@ -63,14 +87,6 @@ body {
 [data-light="warm"] .glow-amber,
 [data-light="cool"] .glow-blue {
   opacity: 1;
-}
-
-/* Everything on the desk fades back while a film page is open */
-.desk {
-  transition: opacity 0.4s;
-}
-.desk[inert] {
-  opacity: 0.15;
 }
 
 /* Logo */
@@ -117,6 +133,8 @@ body {
   resize: none;
   outline: none;
   color: black;
+  color-scheme: light;
+  caret-color: color-mix(in srgb, var(--amber), black 25%);
   font-size: calc(24 * var(--u));
   line-height: calc(36 * var(--u));
   scrollbar-width: thin;
@@ -130,6 +148,26 @@ body {
   color: rgb(0 0 0 / 0.55);
   font-style: italic;
   opacity: 1;
+}
+.journal:focus::placeholder {
+  opacity: 0;
+}
+
+/* The finished entry. Pointing at a poster lights the words it answers. */
+.entry {
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.entry:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 4px;
+}
+.entry span {
+  transition: color 0.35s ease-out;
+}
+.entry[data-reading="true"] span[data-lit="false"] {
+  color: rgb(0 0 0 / 0.3);
 }
 
 /* Long entries fade out at the bottom edge */
@@ -159,6 +197,19 @@ body {
 }
 .link:hover:not(:disabled) {
   text-decoration-color: currentColor;
+}
+.arrow {
+  display: inline-block;
+  transition: translate 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.link:hover:not(:disabled) .arrow {
+  translate: 0.18em 0;
+}
+.film-back:hover:not(:disabled) .arrow {
+  translate: -0.18em 0;
+}
+.link[data-waiting="true"] {
+  animation: breathe 2.4s ease-in-out infinite;
 }
 .link[data-quiet="true"],
 .link:disabled {
@@ -231,7 +282,7 @@ body {
   position: absolute;
   cursor: pointer;
   rotate: var(--tilt);
-  animation: drop 0.9s cubic-bezier(0.22, 1, 0.36, 1) var(--delay) backwards;
+  animation: drop 0.7s cubic-bezier(0.2, 0.8, 0.3, 1) var(--delay) backwards;
 }
 .poster-inner {
   display: block;
@@ -243,12 +294,9 @@ body {
 .poster-inner[data-open="true"] {
   visibility: hidden;
 }
-.poster-inner[data-active="true"] {
-  view-transition-name: poster;
-}
 .poster-1 {
   --tilt: -4deg;
-  --delay: 0.5s;
+  --delay: 0.28s;
   top: calc(-69 * var(--u));
   left: calc(623 * var(--u));
   width: calc(298 * var(--u));
@@ -262,7 +310,7 @@ body {
 }
 .poster-3 {
   --tilt: -8deg;
-  --delay: 0.22s;
+  --delay: 0.14s;
   top: calc(348 * var(--u));
   left: calc(-145 * var(--u));
   width: calc(194 * var(--u));
@@ -276,12 +324,18 @@ body {
   font-style: italic;
   font-weight: 500;
   line-height: 1.2;
-  animation: appear 0.8s ease-out 1.3s backwards;
+  animation: appear 0.5s ease-out 0.8s backwards;
 }
 
 @keyframes drop {
   from {
-    transform: translateY(-110vh) rotate(9deg);
+    opacity: 0;
+    transform: translateY(-28vh) rotate(6deg);
+  }
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.95;
   }
 }
 @keyframes appear {
@@ -297,15 +351,21 @@ body {
   z-index: 10;
   display: grid;
   overflow-y: auto;
+}
+/* Solid, so nothing behind it needs blurring */
+.film-light {
+  --light-at: calc(50% - 250 * var(--u)) 50%;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
   background:
     radial-gradient(
-      ellipse calc(560 * var(--u)) calc(560 * var(--u)) at calc(50% - 250 * var(--u)) 50%,
+      ellipse calc(560 * var(--u)) calc(560 * var(--u)) at var(--light-at),
       rgb(from var(--tint) r g b / 0.42),
       rgb(from var(--tint) r g b / 0.2) 52%,
       transparent
     ),
-    rgb(13 18 20 / 0.86);
-  backdrop-filter: blur(40px);
+    #0f1416;
 }
 .film-back {
   position: absolute;
@@ -323,7 +383,7 @@ body {
 .film-poster {
   width: calc(424 * var(--u));
   rotate: 1deg;
-  view-transition-name: poster;
+  will-change: transform;
 }
 .film-details {
   width: calc(500 * var(--u));
@@ -361,11 +421,6 @@ body {
   opacity: 0.72;
 }
 
-::view-transition-group(poster) {
-  animation-duration: 0.5s;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
 /* Phones and narrow windows: everything stacks */
 @media (max-width: 860px) {
   :root {
@@ -389,17 +444,18 @@ body {
     height: min(420px, 55vh);
   }
   .journal {
-    padding: 36px 28px;
+    padding: 44px 28px; /* keeps the words sitting on the grid lines */
     font-size: 21px;
   }
   .posters {
     position: static;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 28px;
+    gap: 28px 32px;
     width: 100%;
     margin-top: 28px;
-    padding: 0 8px;
+    padding: 0 16px;
+    scroll-margin-top: 110px; /* leaves the end of the page in sight */
   }
   .poster,
   .first-pick {
@@ -411,11 +467,20 @@ body {
     justify-self: center;
     width: 72%;
   }
+  .poster-2 {
+    --tilt: 6deg;
+  }
+  .poster-3 {
+    --tilt: -5deg;
+  }
   .first-pick {
     grid-row: 2;
     grid-column: 1 / -1;
     font-size: 24px;
     text-align: center;
+  }
+  .film-light {
+    --light-at: 50% 30%;
   }
   .film-back {
     top: 14px;
@@ -453,12 +518,14 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .poster,
-  .first-pick {
+  .first-pick,
+  .link {
     animation: none;
   }
   .glow,
-  .desk,
   .poster-inner,
+  .entry span,
+  .arrow,
   .link {
     transition: none;
   }
